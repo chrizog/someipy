@@ -5,7 +5,7 @@ import logging
 import time
 import pytest
 import pytest_asyncio
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 import someipy
 from someipy._internal._common.endpoint import Endpoint
 from someipy._internal._daemon.daemon_server import ClientConnectedEventArgs
@@ -522,3 +522,43 @@ def test_stop_subscribe_eventgroup_request_removes_pending_and_active_subscripti
 
     assert len(daemon._pending_subscriptions) == 0
     assert len(daemon._active_subscriptions) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sd_address, expect_multicast",
+    [
+        ("224.224.224.245", True),
+        ("225.0.0.1", True),
+        ("239.255.255.250", True),
+        ("255.255.255.255", False),
+    ],
+)
+async def test_start_sd_listening_uses_multicast_socket_for_multicast_addresses(
+    daemon: SomeipDaemon, sd_address: str, expect_multicast: bool
+):
+    daemon.sd_address = sd_address
+
+    with patch(
+        "someipy.someipyd.create_rcv_multicast_socket", return_value=Mock()
+    ) as mock_multicast_socket, patch(
+        "someipy.someipyd.create_rcv_broadcast_socket", return_value=Mock()
+    ) as mock_broadcast_socket, patch(
+        "someipy.someipyd.create_udp_socket", return_value=Mock()
+    ), patch.object(
+        asyncio.get_running_loop(),
+        "create_datagram_endpoint",
+        new=AsyncMock(return_value=(Mock(), Mock())),
+    ):
+        await daemon.start_sd_listening()
+
+    if expect_multicast:
+        mock_multicast_socket.assert_called_once_with(
+            sd_address, daemon.sd_port, daemon.interface
+        )
+        mock_broadcast_socket.assert_not_called()
+    else:
+        mock_broadcast_socket.assert_called_once_with(
+            sd_address, daemon.sd_port, daemon.interface
+        )
+        mock_multicast_socket.assert_not_called()
