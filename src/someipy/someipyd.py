@@ -1674,7 +1674,10 @@ class SomeipDaemon:
         pass
 
     async def start_sd_listening(self):
-        if self.sd_address.startswith("224"):
+        # IPv4 multicast addresses span 224.0.0.0/4 (224-239), not just
+        # addresses starting with 224. Non-multicast addresses (e.g. the
+        # broadcast address 255.255.255.255) use the broadcast socket.
+        if ipaddress.ip_address(self.sd_address).is_multicast:
             self._sd_socket_mcast = create_rcv_multicast_socket(
                 self.sd_address, self.sd_port, self.interface
             )
